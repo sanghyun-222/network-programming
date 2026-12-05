@@ -1,3 +1,4 @@
+
 import socket
 import argparse
 
@@ -17,6 +18,28 @@ OPCODE = {
 }
 
 
+# 서버 오류 메시지 처리
+def handle_error(message):
+
+    if len(message) < 5:
+        print('Error: Invalid ERROR message.')
+        return
+
+    error_code = int.from_bytes(message[2:4], 'big')
+    error_message = message[4:-1].decode(
+        'utf-8', errors='replace'
+    )
+
+    if error_code == 1:
+        print('TFTP Error: 1 File not found')
+
+    elif error_code == 6:
+        print('TFTP Error: 6 File already exists')
+
+    else:
+        print('TFTP Error:', error_code, error_message)
+
+
 # 파일 다운로드
 def do_download(server_ip, server_port, filename):
 
@@ -25,7 +48,6 @@ def do_download(server_ip, server_port, filename):
 
     server_address = (server_ip, server_port)
 
-    # RRQ 요청 메시지 생성
     rrq_message = (
         OPCODE['RRQ'].to_bytes(2, 'big') +
         filename.encode('utf-8') +
@@ -68,7 +90,6 @@ def do_download(server_ip, server_port, filename):
 
                     continue
 
-                # 첫 번째 DATA를 받으면 서버의 통신 포트로 변경
                 server_address = address
 
                 opcode = int.from_bytes(message[0:2], 'big')
@@ -86,7 +107,6 @@ def do_download(server_ip, server_port, filename):
 
                         file.write(data)
 
-                        # ACK 메시지 생성 및 전송
                         ack_message = (
                             OPCODE['ACK'].to_bytes(2, 'big') +
                             block_number.to_bytes(2, 'big')
@@ -105,7 +125,6 @@ def do_download(server_ip, server_port, filename):
 
                     elif block_number == last_ack:
 
-                        # 중복 DATA에 이전 ACK 재전송
                         ack_message = (
                             OPCODE['ACK'].to_bytes(2, 'big') +
                             last_ack.to_bytes(2, 'big')
@@ -114,17 +133,7 @@ def do_download(server_ip, server_port, filename):
                         sock.sendto(ack_message, server_address)
 
                 elif opcode == OPCODE['ERROR']:
-
-                    if len(message) < 5:
-                        print('Error: Invalid ERROR message.')
-                        return
-
-                    error_code = int.from_bytes(message[2:4], 'big')
-                    error_message = message[4:-1].decode(
-                        'utf-8', errors='replace'
-                    )
-
-                    print('TFTP Error:', error_code, error_message)
+                    handle_error(message)
                     return
 
                 else:
@@ -155,7 +164,6 @@ def do_upload(server_ip, server_port, filename):
         return
 
     try:
-        # WRQ 요청 메시지 생성
         wrq_message = (
             OPCODE['WRQ'].to_bytes(2, 'big') +
             filename.encode('utf-8') +
@@ -165,7 +173,6 @@ def do_upload(server_ip, server_port, filename):
         sock.sendto(wrq_message, server_address)
         print('WRQ request sent:', filename)
 
-        # 서버의 ACK 0 응답 대기
         retry = 0
 
         while True:
@@ -188,8 +195,7 @@ def do_upload(server_ip, server_port, filename):
         opcode = int.from_bytes(message[0:2], 'big')
 
         if opcode == OPCODE['ERROR']:
-            print('Server error:', message[4:-1].decode(
-                'utf-8', errors='replace'))
+            handle_error(message)
             return
 
         if len(message) < 4:
@@ -204,7 +210,6 @@ def do_upload(server_ip, server_port, filename):
 
         print('ACK 0 received.')
 
-        # 파일 데이터를 512바이트씩 전송
         block_number = 1
 
         while True:
@@ -242,8 +247,7 @@ def do_upload(server_ip, server_port, filename):
             opcode = int.from_bytes(message[0:2], 'big')
 
             if opcode == OPCODE['ERROR']:
-                print('Server error:', message[4:-1].decode(
-                    'utf-8', errors='replace'))
+                handle_error(message)
                 return
 
             if len(message) < 4:
@@ -258,7 +262,6 @@ def do_upload(server_ip, server_port, filename):
 
             print('ACK received:', ack_number)
 
-            # 마지막 데이터 블록 확인
             if len(data) < BLOCK_SIZE:
                 print('Upload complete!')
                 break
